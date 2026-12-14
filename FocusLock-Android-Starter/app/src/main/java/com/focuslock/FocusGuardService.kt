@@ -20,37 +20,32 @@ class FocusGuardService : AccessibilityService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-
     private var currentPackage: String? = null
     private var blockedPackage: String? = null
 
     private val checker = object : Runnable {
         override fun run() {
             checkLimit()
-            handler.postDelayed(this, 3000)
+            handler.postDelayed(this, 2000)
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        handler.removeCallbacks(checker)
         handler.post(checker)
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
-        if (e == null) return
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val pkg = e.packageName?.toString() ?: return
+        val pkg = event.packageName?.toString() ?: return
+        currentPackage = pkg
 
-            currentPackage = pkg
-
-            if (pkg != blockedPackage) {
-                blockedPackage = null
-            }
-
-            checkLimit()
+        if (pkg != blockedPackage) {
+            blockedPackage = null
         }
+
+        checkLimit()
     }
 
     private fun checkLimit() {
@@ -62,7 +57,7 @@ class FocusGuardService : AccessibilityService() {
         ).orEmpty().split(",").map { it.trim() }
 
         if (pkg !in watched) return
-        if (pkg == blockedPackage) return
+        if (blockedPackage == pkg) return
 
         val limit = p.getInt("limit", 60) * 60000L
 
@@ -98,7 +93,7 @@ class FocusGuardService : AccessibilityService() {
         val manager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(
                     "limits",
@@ -108,11 +103,11 @@ class FocusGuardService : AccessibilityService() {
             )
         }
 
-        val builder =
-            if (Build.VERSION.SDK_INT >= 26)
-                Notification.Builder(this, "limits")
-            else
-                Notification.Builder(this)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, "limits")
+        } else {
+            Notification.Builder(this)
+        }
 
         manager.notify(
             pkg.hashCode(),
